@@ -1547,8 +1547,25 @@ function postFDPayout(invId,dateStr){
     notes:'FD Interest — '+inv.name,
     isRecurring:false,fdPayoutKey:key
   });
-  save();renderPlanning();updateMonthFilters();
+  save();
+  renderFDPayoutAlerts();
+  updateMonthFilters();
   showToast('FD interest of '+fmt(amount)+' posted ✓');
+}
+
+function dismissFDPayout(invId, dateStr){
+  const inv=investments.find(x=>x.id===invId);if(!inv)return;
+  const key=fdPayoutDateKey(inv,dateStr);
+  if(incomes.some(x=>x.fdPayoutKey===key)){showToast('Already handled');return;}
+  incomes.push({
+    id:uid(),date:dateStr,source:'Dividend',
+    amount:0,account:'',
+    notes:'FD Interest dismissed — '+inv.name+' (manually logged elsewhere)',
+    isRecurring:false,fdPayoutKey:key,fdDismissed:true
+  });
+  save();
+  renderFDPayoutAlerts();
+  showToast('Dismissed ✓');
 }
 
 function getPendingFDPayouts(){
@@ -2850,20 +2867,6 @@ function renderPlanning(){
   renderFDPayoutAlerts();
   renderPassiveIncome();
   renderGoals();
-}
-
-function dismissFDPayout(invId, dateStr){
-  const inv=investments.find(x=>x.id===invId);if(!inv)return;
-  const key=fdPayoutDateKey(inv,dateStr);
-  if(incomes.some(x=>x.fdPayoutKey===key)){showToast('Already posted');return;}
-  incomes.push({
-    id:uid(),date:dateStr,source:'Dividend',
-    amount:0,account:'',
-    notes:'FD Interest dismissed — '+inv.name+' (manually logged elsewhere)',
-    isRecurring:false,fdPayoutKey:key,fdDismissed:true
-  });
-  save();renderPlanning();
-  showToast('Dismissed — won\'t prompt again for this period');
 }
 
 function renderFDPayoutAlerts(){
