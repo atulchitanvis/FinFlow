@@ -1570,14 +1570,19 @@ function dismissFDPayout(invId, dateStr){
 
 function getPendingFDPayouts(){
   // Returns only the MOST RECENT unposted payout per FD
-  // Older unposted ones are silently skipped — user only needs to act on the latest
+  // Payouts before May 2026 are silently ignored — tracking starts from May 2026
+  const TRACKING_START = '2026-05-01';
   const pending=[];
   investments.filter(x=>x.isFD&&x.fdNonCumulative&&x.fdRate&&x.invested).forEach(inv=>{
     const dates=getFDPayoutDates(inv);
-    // Find the latest unposted payout date (last in the list that hasn't been posted)
+    // Only consider dates from May 2026 onwards
+    const eligible=dates.filter(d=>d.toISOString().slice(0,10)>=TRACKING_START);
+    // Find the latest unposted among eligible dates
     let latest=null;
-    for(let i=dates.length-1;i>=0;i--){
-      if(!isFDPayoutPosted(inv,dates[i])){latest=dates[i];break;}
+    for(let i=eligible.length-1;i>=0;i--){
+      if(!incomes.some(x=>x.fdPayoutKey===fdPayoutDateKey(inv,eligible[i]))){
+        latest=eligible[i];break;
+      }
     }
     if(latest){
       pending.push({inv,date:latest,amount:getFDPayoutAmount(inv),dateStr:latest.toISOString().slice(0,10)});
