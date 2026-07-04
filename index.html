@@ -1551,15 +1551,19 @@ function postFDPayout(invId,dateStr){
 }
 
 function getPendingFDPayouts(){
-  // Returns list of {inv, date, amount} for unposted payouts up to today
+  // Returns only the MOST RECENT unposted payout per FD
+  // Older unposted ones are silently skipped — user only needs to act on the latest
   const pending=[];
   investments.filter(x=>x.isFD&&x.fdNonCumulative&&x.fdRate&&x.invested).forEach(inv=>{
     const dates=getFDPayoutDates(inv);
-    dates.forEach(date=>{
-      if(!isFDPayoutPosted(inv,date)){
-        pending.push({inv,date,amount:getFDPayoutAmount(inv),dateStr:date.toISOString().slice(0,10)});
-      }
-    });
+    // Find the latest unposted payout date (last in the list that hasn't been posted)
+    let latest=null;
+    for(let i=dates.length-1;i>=0;i--){
+      if(!isFDPayoutPosted(inv,dates[i])){latest=dates[i];break;}
+    }
+    if(latest){
+      pending.push({inv,date:latest,amount:getFDPayoutAmount(inv),dateStr:latest.toISOString().slice(0,10)});
+    }
   });
   return pending;
 }
@@ -2847,6 +2851,23 @@ function renderPlanning(){
   renderGoals();
 }
 
+function dismissFDPayout(invId, dateStr){
+  // Mark as posted without creating an income entry
+  // Useful when you've already logged the income manually
+  const inv=investments.find(x=>x.id===invId);if(!inv)return;
+  const date=new Date(dateStr+'T00:00:00');
+  const key=fdPayoutDateKey(inv,date);
+  if(isFDPayoutPosted(inv,date)){showToast('Already posted');return;}
+  incomes.push({
+    id:uid(),date:dateStr,source:'Dividend',
+    amount:0,account:'',
+    notes:'FD Interest dismissed — '+inv.name+' (manually logged elsewhere)',
+    isRecurring:false,fdPayoutKey:key,fdDismissed:true
+  });
+  save();renderPlanning();
+  showToast('Dismissed — won\'t prompt again for this period');
+}
+
 function renderFDPayoutAlerts(){
   const el=document.getElementById('fd-payout-alerts');if(!el)return;
   const pending=getPendingFDPayouts();
@@ -2858,9 +2879,10 @@ function renderFDPayoutAlerts(){
       return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);">'
         +'<div><div style="font-weight:600;font-size:13px;">'+p.inv.name+'</div>'
         +'<div class="text-sm">Payout for period ending '+fmtDate(p.dateStr)+' &nbsp;·&nbsp; '+({4:'Quarterly',12:'Monthly',2:'Half-Yearly',1:'Annual'}[p.inv.fdCompound||4]||'Quarterly')+'</div></div>'
-        +'<div style="display:flex;align-items:center;gap:10px;">'
+        +'<div style="display:flex;align-items:center;gap:8px;">'
         +'<strong style="color:var(--green);">'+fmt(p.amount)+'</strong>'
         +'<button class="btn btn-primary btn-sm" onclick="postFDPayout(&apos;'+pid+'&apos;,&apos;'+pds+'&apos;)">Post</button>'
+        +'<button class="btn btn-ghost btn-sm" title="Already logged manually — dismiss this prompt" onclick="dismissFDPayout(&apos;'+pid+'&apos;,&apos;'+pds+'&apos;)">Dismiss</button>'
         +'</div></div>';
     }).join('');
 }
