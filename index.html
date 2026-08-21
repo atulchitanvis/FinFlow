@@ -1078,6 +1078,10 @@ tbody tr:hover td{background:var(--bg2);}
       </div>
     </div>
   </div>
+  <div id="exp-inv-group" style="display:none;">
+    <div class="info-box info-green">Linking to an investment updates its invested amount automatically — no need to edit the investment separately.</div>
+    <div class="form-group"><label class="form-label">Add to Investment</label><select class="form-control" id="exp-inv-link"><option value="">— None —</option></select></div>
+  </div>
   <div id="exp-recurring-section" style="display:none;">
     <div class="divider"></div>
     <div class="form-group">
@@ -1897,9 +1901,15 @@ function updateSubCat(){
   if(subCats[cat]?.includes(cur))sel.value=cur;
 }
 function updateLoanLink(){
-  const cat=document.getElementById('exp-cat').value,sub=document.getElementById('exp-subcat').value,isEMI=cat==='Financial'&&sub==='EMI';
-  const grp=document.getElementById('exp-loan-group');if(grp)grp.style.display=isEMI?'block':'none';
-  if(isEMI){const sel=document.getElementById('exp-loan-link');if(sel)sel.innerHTML='<option value="">— None —</option>'+loans.map(l=>'<option value="'+l.id+'">'+l.name+' ('+fmt(loanComputedOutstanding(l.id))+' left)</option>').join('');}
+  const cat=document.getElementById('exp-cat').value,sub=document.getElementById('exp-subcat').value;
+  const isLoanPayment=cat==='Financial'&&(sub==='EMI'||sub==='Loan Prepayment');
+  const isInvestment=cat==='Financial'&&sub==='Investments';
+  // Loan group
+  const grp=document.getElementById('exp-loan-group');if(grp)grp.style.display=isLoanPayment?'block':'none';
+  if(isLoanPayment){const sel=document.getElementById('exp-loan-link');if(sel)sel.innerHTML='<option value="">— None —</option>'+loans.map(l=>'<option value="'+l.id+'">'+l.name+' ('+fmt(loanComputedOutstanding(l.id))+' left)</option>').join('');}
+  // Investment group
+  const igrp=document.getElementById('exp-inv-group');if(igrp)igrp.style.display=isInvestment?'block':'none';
+  if(isInvestment){const sel=document.getElementById('exp-inv-link');if(sel)sel.innerHTML='<option value="">— None —</option>'+investments.map(x=>'<option value="'+x.id+'">'+x.name+' ('+x.type+') — invested: '+fmt(x.invested)+'</option>').join('');}
   updateLoanSplit();
 }
 function updateLoanSplit(){
@@ -1907,10 +1917,20 @@ function updateLoanSplit(){
   if(!lid){if(sg)sg.style.display='none';return;}
   const loan=loans.find(l=>l.id===lid);if(!loan){if(sg)sg.style.display='none';return;}
   if(sg)sg.style.display='block';
-  const out=loanComputedOutstanding(lid),emi=+document.getElementById('exp-amount').value||loan.emi||0;
-  const split=calcEMISplit(out,loan.rate,emi);
-  const pe=document.getElementById('exp-loan-principal');if(pe)pe.value=Math.round(split.principal);
-  const si=document.getElementById('exp-loan-split-info');if(si)si.textContent='Interest: '+fmt(split.interest)+' | Principal: '+fmt(split.principal)+' (edit if needed)';
+  const sub=document.getElementById('exp-subcat')?.value;
+  const amount=+document.getElementById('exp-amount').value||0;
+  const out=loanComputedOutstanding(lid);
+  if(sub==='Loan Prepayment'){
+    // Entire amount goes to principal for prepayments
+    const pe=document.getElementById('exp-loan-principal');if(pe)pe.value=Math.round(amount);
+    const si=document.getElementById('exp-loan-split-info');if(si)si.textContent='Full amount goes to principal (prepayment — no interest split)';
+  } else {
+    // EMI — split into principal and interest
+    const emi=amount||loan.emi||0;
+    const split=calcEMISplit(out,loan.rate,emi);
+    const pe=document.getElementById('exp-loan-principal');if(pe)pe.value=Math.round(split.principal);
+    const si=document.getElementById('exp-loan-split-info');if(si)si.textContent='Interest: '+fmt(split.interest)+' | Principal: '+fmt(split.principal)+' (edit if needed)';
+  }
 }
 function populateExpenseModal(data){
   document.getElementById('exp-modal-title').textContent=data?'Edit Expense':'Add Expense';
@@ -1933,6 +1953,7 @@ function populateExpenseModal(data){
   updateLoanLink();
   if(data?.linkedLoanId){const ls=document.getElementById('exp-loan-link');if(ls)ls.value=data.linkedLoanId;}
   if(data?.loanPrincipal){const pe=document.getElementById('exp-loan-principal');if(pe)pe.value=data.loanPrincipal;}
+  if(data?.linkedInvId){const is=document.getElementById('exp-inv-link');if(is)is.value=data.linkedInvId;}
   // Mobile: show big amount input, sync values
   const isMob=window.innerWidth<=768;
   const maw=document.getElementById('mobile-amount-wrap'),daw=document.getElementById('desktop-amount-wrap');
@@ -1947,14 +1968,31 @@ function saveExpense(){
   const amount=+document.getElementById('exp-amount').value||0,date=document.getElementById('exp-date').value,account=document.getElementById('exp-account').value;
   if(!amount)return alert('Enter amount');if(!validateDate(date,'Expense'))return;
   if(isRec&&!document.getElementById('exp-rec-start').value)return alert('Set a start date');
-  const isEMI=cat==='Financial'&&sub==='EMI';
-  const loanSel=document.getElementById('exp-loan-link'),linkedLoanId=isEMI&&loanSel?loanSel.value:'';
+  const isLoanPayment=cat==='Financial'&&(sub==='EMI'||sub==='Loan Prepayment');
+  const loanSel=document.getElementById('exp-loan-link'),linkedLoanId=isLoanPayment&&loanSel?loanSel.value:'';
   const pe=document.getElementById('exp-loan-principal'),loanPrincipal=linkedLoanId&&pe?(+pe.value||0):0;
-  const obj={id:id||uid(),date,amount,category:cat,subcategory:sub,mode:document.getElementById('exp-mode').value,account,desc:document.getElementById('exp-desc').value,isRecurring:isRec,freq:isRec?document.getElementById('exp-freq').value:null,recStart:isRec?document.getElementById('exp-rec-start').value:null,lastPosted:null,linkedLoanId,loanPrincipal};
+  const isInvestment=cat==='Financial'&&sub==='Investments';
+  const invSel=document.getElementById('exp-inv-link'),linkedInvId=isInvestment&&invSel?invSel.value:'';
+  const obj={id:id||uid(),date,amount,category:cat,subcategory:sub,mode:document.getElementById('exp-mode').value,account,desc:document.getElementById('exp-desc').value,isRecurring:isRec,freq:isRec?document.getElementById('exp-freq').value:null,recStart:isRec?document.getElementById('exp-rec-start').value:null,lastPosted:null,linkedLoanId,loanPrincipal,linkedInvId};
   if(account&&!isRec)lastAccount[cat]=account;
   if(id){const i=expenses.findIndex(x=>x.id===id);expenses[i]=obj;}else expenses.push(obj);
+  // If linked to investment, update invested amount
+  if(linkedInvId){
+    const inv=investments.find(x=>x.id===linkedInvId);
+    if(inv){
+      // If editing, reverse the old amount first
+      if(id){
+        const old=expenses.find(x=>x.id===id);
+        if(old?.linkedInvId===linkedInvId)inv.invested=Math.max(0,(inv.invested||0)-(old.amount||0));
+      }
+      inv.invested=(inv.invested||0)+amount;
+      // Also update current value if no separate current tracking
+      if(!inv.current||inv.current<inv.invested)inv.current=inv.invested;
+    }
+  }
   save();closeModal('expense');renderExpenses();renderRecurring();updateMonthFilters();
   if(linkedLoanId){renderLoans();renderDashboard();}
+  if(linkedInvId){renderInvestments();renderDashboard();showToast('Expense saved + investment updated ✓');}
 }
 function deleteExpense(id){if(!confirm('Delete?'))return;expenses=expenses.filter(x=>x.id!==id);save();renderExpenses();updateMonthFilters();}
 
