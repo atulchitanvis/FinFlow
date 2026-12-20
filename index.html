@@ -655,6 +655,14 @@ tbody tr:hover td{background:var(--bg2);}
       <div class="ms-val" style="color:var(--accent);" id="m-rate">0%</div>
     </div>
   </div>
+  <!-- Budget -->
+  <div class="card mb20" id="budget-card">
+    <div class="section-hdr">
+      <div class="section-title">🎯 Budget</div>
+      <button class="btn btn-ghost btn-sm" onclick="openModal('budget')">Set budget</button>
+    </div>
+    <div id="budget-content"></div>
+  </div>
   <!-- Row: Insights + Health Score -->
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
     <div class="card">
@@ -929,6 +937,7 @@ tbody tr:hover td{background:var(--bg2);}
   <div class="card mb16">
     <div class="section-hdr"><div class="section-title">⚙ Preferences</div></div>
     <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn btn-ghost" style="justify-content:flex-start;" onclick="openModal('budget')">🎯 Monthly Budget</button>
       <button class="btn btn-ghost" style="justify-content:flex-start;" onclick="openModal('health-settings')">🏅 Health Score Targets</button>
       <button class="btn btn-ghost" style="justify-content:flex-start;" onclick="openModal('tax-settings')">◧ Tax Settings</button>
     </div>
@@ -1270,6 +1279,22 @@ tbody tr:hover td{background:var(--bg2);}
   </div>
 </div></div>
 
+<!-- Budget Modal -->
+<div class="modal-overlay" id="modal-budget">
+<div class="modal">
+  <div class="modal-title">Monthly Budget</div>
+  <div class="info-box info-accent">Counted over your salary cycle. Covers Fixed, Lifestyle, Health and Misc spending. Financial entries (EMIs, investments, card bill payments, tax) are left out.</div>
+  <div class="form-group"><label class="form-label">Total monthly budget (₹)</label><input class="form-control" type="number" id="budget-total" placeholder="60000"><div class="form-hint">Everything you plan to spend in a cycle, rent included. Rent and other Fixed costs are set aside first; the rest becomes your daily allowance.</div></div>
+  <div class="divider"></div>
+  <div class="section-title mb8" style="font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:0.06em;">Category limits (optional)</div>
+  <div id="budget-limits-editor"></div>
+  <button class="btn btn-ghost btn-sm" onclick="addBudgetLimitRow()">+ Add limit</button>
+  <div class="modal-footer">
+    <button class="btn btn-ghost" onclick="closeModal('budget')">Cancel</button>
+    <button class="btn btn-primary" onclick="saveBudget()">Save Budget</button>
+  </div>
+</div></div>
+
 <!-- Health Score Settings Modal -->
 <div class="modal-overlay" id="modal-health-settings">
 <div class="modal">
@@ -1411,13 +1436,14 @@ let taxSettings=DB.get('taxSettings',{
 let healthTargets=DB.get('healthTargets',{savings:70,debt:30,emergency:6,invest:20});
 let nwHistory=DB.get('nwHistory',{});
 let lastAccount=DB.get('lastAccount',{});
+let budget=DB.get('budget',{total:0,limits:[]});
 let chartMode='networth';
 
 function save(){
   DB.set('accounts',accounts);DB.set('incomes',incomes);DB.set('expenses',expenses);
   DB.set('investments',investments);DB.set('loans',loans);DB.set('settings',settings);
   DB.set('taxSettings',taxSettings);DB.set('healthTargets',healthTargets);DB.set('goals',goals);DB.set('passiveTarget',passiveTarget);
-  DB.set('lastAccount',lastAccount);
+  DB.set('lastAccount',lastAccount);DB.set('budget',budget);
   const now=new Date();DB.set('lastSaved',now.toISOString());updateSaveLabel(now);
   setLastLocalChange();
   scheduleDriveSync();
@@ -1660,7 +1686,7 @@ function applyDark(){
 function openModal(type,data=null){
   const o=document.getElementById('modal-'+type);if(!o)return;
   o.classList.add('open');
-  const pop={account:populateAccountModal,income:populateIncomeModal,expense:populateExpenseModal,investment:populateInvestmentModal,loan:populateLoanModal,'tax-settings':populateTaxSettingsModal,'health-settings':populateHealthSettingsModal,'goal':populateGoalModal,'passive-target':populatePassiveTargetModal};
+  const pop={account:populateAccountModal,income:populateIncomeModal,expense:populateExpenseModal,investment:populateInvestmentModal,loan:populateLoanModal,'tax-settings':populateTaxSettingsModal,'health-settings':populateHealthSettingsModal,'goal':populateGoalModal,'passive-target':populatePassiveTargetModal,budget:populateBudgetModal};
   if(pop[type])pop[type](data);
 }
 function closeModal(t){document.getElementById('modal-'+t)?.classList.remove('open');if(t==='expense')cleanupMobilePills();}
@@ -1684,7 +1710,7 @@ function showToast(msg,isError=false){
 
 // ═══ EXPORT / IMPORT ═══
 function exportData(){
-  const d={_v:3,_exported:new Date().toISOString(),accounts,incomes,expenses,investments,loans,taxSettings,healthTargets,nwHistory};
+  const d={_v:3,_exported:new Date().toISOString(),accounts,incomes,expenses,investments,loans,taxSettings,healthTargets,nwHistory,budget};
   const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});
   const u=URL.createObjectURL(b),a=document.createElement('a');
   a.href=u;a.download='finflow-backup-'+today()+'.json';a.click();URL.revokeObjectURL(u);
@@ -1704,6 +1730,7 @@ function importData(ev){
       if(d.taxSettings)taxSettings=d.taxSettings;
       if(d.healthTargets)healthTargets=d.healthTargets;
       if(d.nwHistory)nwHistory=d.nwHistory;
+      if(d.budget)budget=d.budget;
       save();updateMonthFilters();updateAccountSelects();navigate('dashboard');
       showToast('Backup restored ✓');
     }catch{showToast('Could not read file',true);}
@@ -1889,8 +1916,8 @@ function deleteIncome(id){if(!confirm('Delete?'))return;incomes=incomes.filter(x
 
 // ═══ EXPENSE MODAL ═══
 const subCats={
-  Fixed:['Rent','Home Loan EMI','Utilities','Mobile/Internet','Subscriptions/OTT','Insurance','Other'],
-  Lifestyle:['Food & Dining','Commute/Transport','Travel','Shopping','Entertainment','Personal Care','Home & Decor','Gym/Sports','Other'],
+  Fixed:['Rent','Home Loan EMI','Maintenance/Society','Electricity','Water','Gas/LPG','Maid/Cook','Utilities','Mobile/Internet','Subscriptions/OTT','Insurance','Other'],
+  Lifestyle:['Groceries','Household Supplies','Food & Dining','Commute/Transport','Travel','Shopping','Entertainment','Personal Care','Home & Decor','Gym/Sports','Other'],
   Health:['Doctor/Consultation','Medicines','Diagnostics','Health Insurance','Other'],
   Financial:['EMI','Loan Prepayment','Credit Card Payment','Investments','Tax','Other'],
   Misc:['Gifts','Charity/Donations','Professional Expenses','Kids/Education','Pet','Random','Other']
@@ -1991,10 +2018,107 @@ function saveExpense(){
     }
   }
   save();closeModal('expense');renderExpenses();renderRecurring();updateMonthFilters();
+  if(!isRec)budgetWarnAfterSave(obj);
+  renderDashboard();
   if(linkedLoanId){renderLoans();renderDashboard();}
   if(linkedInvId){renderInvestments();renderDashboard();showToast('Expense saved + investment updated ✓');}
 }
 function deleteExpense(id){if(!confirm('Delete?'))return;expenses=expenses.filter(x=>x.id!==id);save();renderExpenses();updateMonthFilters();}
+
+
+// ═══ BUDGET ═══
+const BUDGET_CATS=['Fixed','Lifestyle','Health','Misc'];
+function budgetLimitLabel(l){return l.sub?l.sub:l.cat+' (all)';}
+function budgetMatches(l,x){return x.category===l.cat&&(!l.sub||x.subcategory===l.sub);}
+function dayStart(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
+// Status for the current salary cycle. excludeId lets us compare before/after one expense.
+function budgetStatus(excludeId){
+  const hasTotal=(budget.total||0)>0,hasLimits=(budget.limits||[]).length>0;
+  if(!hasTotal&&!hasLimits)return null;
+  const period=getCurrentPeriod();
+  const cyc=expenses.filter(x=>!x.isRecurring&&x.id!==excludeId&&BUDGET_CATS.includes(x.category)&&inCurrentPeriod(x.date));
+  const todayStr=today();
+  const spent=cyc.reduce((s,x)=>s+x.amount,0);
+  const fixedSpent=cyc.filter(x=>x.category==='Fixed').reduce((s,x)=>s+x.amount,0);
+  // Monthly recurring Fixed entries (rent etc.) that are planned for this cycle
+  const fixedRecurring=expenses.filter(x=>x.isRecurring&&x.category==='Fixed'&&x.freq==='monthly').reduce((s,x)=>s+x.amount,0);
+  const fixedPlanned=Math.max(fixedSpent,fixedRecurring);
+  const varCyc=cyc.filter(x=>x.category!=='Fixed');
+  const varSpent=varCyc.reduce((s,x)=>s+x.amount,0);
+  const varBeforeToday=varCyc.filter(x=>x.date<todayStr).reduce((s,x)=>s+x.amount,0);
+  const spentToday=varCyc.filter(x=>x.date===todayStr).reduce((s,x)=>s+x.amount,0);
+  const now=dayStart(new Date()),end=dayStart(period.end),start=dayStart(period.start);
+  const daysLeft=Math.max(1,Math.round((end-now)/86400000)+1);
+  const daysTotal=Math.max(1,Math.round((end-start)/86400000)+1);
+  const variableBudget=hasTotal?budget.total-fixedPlanned:0;
+  const dailyAllowance=hasTotal?Math.max(0,(variableBudget-varBeforeToday)/daysLeft):0;
+  const limits=(budget.limits||[]).filter(l=>l.amount>0).map(l=>({...l,label:budgetLimitLabel(l),spent:cyc.filter(x=>budgetMatches(l,x)).reduce((s,x)=>s+x.amount,0)}));
+  return {total:budget.total||0,spent,fixedSpent,fixedPlanned,varSpent,variableBudget,spentToday,dailyAllowance,daysLeft,daysTotal,limits,period};
+}
+function budgetColor(ratio){return ratio>1?'var(--red)':ratio>=0.8?'var(--gold)':'var(--green)';}
+function budgetBar(label,spent,amount,sub){
+  const r=amount>0?spent/amount:0,c=budgetColor(r),w=Math.min(100,r*100).toFixed(1);
+  const right=spent>amount?'<span style="color:var(--red);font-weight:600;">'+fmt(spent-amount)+' over</span>':'<span>'+fmt(amount-spent)+' left</span>';
+  return '<div style="margin-bottom:12px;"><div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px;gap:8px;"><span style="font-weight:600;">'+label+(sub?' <span class="text-sm" style="font-weight:400;">'+sub+'</span>':'')+'</span><span class="td-mono" style="color:var(--text2);">'+fmt(spent)+' / '+fmt(amount)+' · '+right+'</span></div><div class="progress-track"><div class="progress-fill" style="width:'+w+'%;background:'+c+';"></div></div></div>';
+}
+function renderBudget(){
+  const el=document.getElementById('budget-content');if(!el)return;
+  const bs=budgetStatus();
+  if(!bs){el.innerHTML='<div class="empty-state" style="padding:16px 0;"><div class="empty-title">No budget set</div><div class="empty-sub">Set a monthly budget to see what you can safely spend each day.</div><button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="openModal(\'budget\')">Set budget</button></div>';return;}
+  let h='';
+  if(bs.total>0){
+    const fixedDue=Math.max(0,bs.fixedPlanned-bs.fixedSpent),left=bs.total-bs.spent-fixedDue,todayLeft=bs.dailyAllowance-bs.spentToday;
+    const tc=todayLeft<0?'var(--red)':'var(--green)';
+    h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px;">'
+      +'<div><div class="text-sm">Safe to spend today</div><div style="font-size:24px;font-weight:700;color:'+tc+';" class="td-mono" id="budget-today">'+fmt(Math.max(0,todayLeft))+'</div><div class="text-sm">'+(bs.spentToday?fmt(bs.spentToday)+' spent of '+fmt(bs.dailyAllowance)+' today':'Daily allowance '+fmt(bs.dailyAllowance))+(todayLeft<0?' · <span style="color:var(--red);">'+fmt(-todayLeft)+' over</span>':'')+'</div></div>'
+      +'<div><div class="text-sm">Left this cycle</div><div style="font-size:24px;font-weight:700;color:'+(left<0?'var(--red)':'var(--text)')+';" class="td-mono">'+(left<0?'−':'')+fmt(Math.abs(left))+'</div><div class="text-sm">'+(fixedDue?'After '+fmt(fixedDue)+' fixed costs still due · ':'')+bs.daysLeft+' day'+(bs.daysLeft===1?'':'s')+' left</div></div>'
+      +'<div><div class="text-sm">Fixed costs (rent, bills)</div><div style="font-size:24px;font-weight:700;" class="td-mono">'+fmt(bs.fixedPlanned)+'</div><div class="text-sm">'+(bs.fixedPlanned>bs.fixedSpent?fmt(bs.fixedSpent)+' paid so far':'Paid')+'</div></div>'
+      +'</div>';
+    h+=budgetBar('Total',bs.spent,bs.total);
+  }
+  bs.limits.forEach(l=>{h+=budgetBar(l.label,l.spent,l.amount,l.sub?l.cat:'');});
+  el.innerHTML=h;
+}
+function budgetLimitOptions(sel){
+  let o='';
+  BUDGET_CATS.forEach(c=>{
+    o+='<optgroup label="'+c+'"><option value="'+c+'|"'+(sel===c+'|'?' selected':'')+'>'+c+' (all)</option>';
+    (subCats[c]||[]).filter(s=>s!=='Other').forEach(s=>{const v=c+'|'+s;o+='<option value="'+v+'"'+(sel===v?' selected':'')+'>'+s+'</option>';});
+    o+='</optgroup>';
+  });
+  return o;
+}
+function budgetLimitRowHTML(l){
+  let v=l?(l.cat+'|'+(l.sub||'')):null;
+  if(!v){const used=new Set([...document.querySelectorAll('#budget-limits-editor .budget-limit-key')].map(e=>e.value));const pref=['Lifestyle|Groceries','Lifestyle|Food & Dining','Lifestyle|Shopping','Lifestyle|Commute/Transport','Lifestyle|Entertainment','Lifestyle|','Misc|','Health|'];v=pref.find(k=>!used.has(k))||'Fixed|';}
+  return '<div class="budget-limit-row" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;"><select class="form-control budget-limit-key" style="flex:2;min-width:0;">'+budgetLimitOptions(v)+'</select><input class="form-control budget-limit-amt" type="number" inputmode="numeric" placeholder="₹ limit" style="flex:1;min-width:0;" value="'+(l?.amount||'')+'"><button class="btn btn-danger btn-sm" title="Remove" onclick="this.closest(\'.budget-limit-row\').remove()">✕</button></div>';
+}
+function populateBudgetModal(){
+  document.getElementById('budget-total').value=budget.total||'';
+  document.getElementById('budget-limits-editor').innerHTML=(budget.limits||[]).map(budgetLimitRowHTML).join('');
+}
+function addBudgetLimitRow(){document.getElementById('budget-limits-editor').insertAdjacentHTML('beforeend',budgetLimitRowHTML(null));}
+function saveBudget(){
+  const limits=[],seen=new Set();
+  document.querySelectorAll('#budget-limits-editor .budget-limit-row').forEach(r=>{
+    const k=r.querySelector('.budget-limit-key').value,a=+r.querySelector('.budget-limit-amt').value||0;
+    if(!a||seen.has(k))return;seen.add(k);
+    const [cat,sub]=k.split('|');limits.push({cat,sub:sub||null,amount:a});
+  });
+  budget={total:+document.getElementById('budget-total').value||0,limits};
+  save();closeModal('budget');renderDashboard();showToast('Budget saved ✓');
+}
+// Warn when a just-saved expense pushes the total or a category over its limit
+function budgetWarnAfterSave(x){
+  if(!BUDGET_CATS.includes(x.category)||!inCurrentPeriod(x.date))return;
+  const before=budgetStatus(x.id),after=budgetStatus();
+  if(!before||!after)return;
+  const msgs=[];
+  after.limits.forEach((l,i)=>{const b=before.limits[i];if(budgetMatches(l,x)&&l.spent>l.amount&&(!b||b.spent<=b.amount))msgs.push(l.label+' is now '+fmt(l.spent-l.amount)+' over its limit');});
+  if(after.total>0&&after.spent>after.total&&before.spent<=before.total)msgs.push('This cycle is now '+fmt(after.spent-after.total)+' over budget');
+  if(msgs.length)setTimeout(()=>showToast('⚠ '+msgs.join(' · '),true),300);
+  else if(after.total>0&&x.category!=='Fixed'&&x.date===today()){const t=after.dailyAllowance-after.spentToday;setTimeout(()=>showToast(t>=0?'Saved ✓ '+fmt(t)+' left to spend today':'Saved. '+fmt(-t)+' over today\'s allowance',t<0),300);}
+}
 
 // ═══ INVESTMENT MODAL ═══
 function toggleInvFields(){
@@ -2496,6 +2620,7 @@ function renderDashboard() {
   document.getElementById('m-savings').textContent = fmt(mSav);
   document.getElementById('m-rate').textContent = pct(mRate);
 
+  renderBudget();
   renderAlerts(period, mInc, mExp);
   renderInsights(period, mInc, mExp, mRate);
   // Update period label in header
@@ -2533,6 +2658,14 @@ function renderAlerts(period, mInc, mExp) {
       const fyC = getFYContribTotal(ppf.ppfContributions || [], today()), rem = 150000 - fyC;
       if (rem > 0) alerts.push({ type: 'green', icon: '📅', text: '<strong>' + fmt(rem) + '</strong> remaining in <strong>' + ppf.name + '</strong> for ' + currentFY() + '. Deadline: March 31.', action: '+ Contribute', fn: 'openPPFContrib(\'' + ppf.id + '\')' });
     });
+  }
+
+  // Budget
+  const bs = budgetStatus();
+  if (bs) {
+    if (bs.total > 0 && bs.spent > bs.total) alerts.push({ type: 'red', icon: '🎯', text: 'You are <strong>' + fmt(bs.spent - bs.total) + '</strong> over this cycle\'s budget of ' + fmt(bs.total) + '.', action: null });
+    bs.limits.filter(l => l.spent > l.amount).forEach(l => alerts.push({ type: 'red', icon: '🎯', text: '<strong>' + l.label + '</strong> is over its limit: ' + fmt(l.spent) + ' of ' + fmt(l.amount) + '.', action: null }));
+    bs.limits.filter(l => l.spent <= l.amount && l.spent >= l.amount * 0.8).forEach(l => alerts.push({ type: 'gold', icon: '🎯', text: '<strong>' + l.label + '</strong> has used ' + Math.round(l.spent / l.amount * 100) + '% of its limit. ' + fmt(l.amount - l.spent) + ' left.', action: null }));
   }
 
   // Auto-post banner
@@ -3171,6 +3304,7 @@ async function loadFromDrive(){
       if(data.taxSettings)taxSettings=data.taxSettings;
       if(data.healthTargets)healthTargets=data.healthTargets;
       if(data.passiveTarget)passiveTarget=data.passiveTarget;
+      if(data.budget)budget=data.budget;
       if(data.nwHistory)nwHistory=Object.assign({},data.nwHistory,nwHistory);
       save();await syncToDrive(false);
       updateMonthFilters();updateAccountSelects();navigate('dashboard');
@@ -3184,6 +3318,7 @@ async function loadFromDrive(){
       if(data.healthTargets)healthTargets=data.healthTargets;
       if(data.nwHistory)nwHistory=data.nwHistory;
       if(data.passiveTarget)passiveTarget=data.passiveTarget;
+      if(data.budget)budget=data.budget;
       save();setLastSynced();
       updateMonthFilters();updateAccountSelects();navigate('dashboard');
       showToast('Data loaded from Google Drive ✓');
@@ -3201,7 +3336,7 @@ async function loadFromDrive(){
 
 // ── Build sync payload ──
 function buildSyncPayload(){
-  return JSON.stringify({_v:3,_synced:new Date().toISOString(),accounts,incomes,expenses,investments,loans,goals,passiveTarget,taxSettings,healthTargets,nwHistory});
+  return JSON.stringify({_v:3,_synced:new Date().toISOString(),accounts,incomes,expenses,investments,loans,goals,passiveTarget,taxSettings,healthTargets,nwHistory,budget});
 }
 
 // ── Push to Drive ──
